@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Seller Dashboard</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .header { background: #f8f9fa; padding: 15px; border-radius: 5px; margin-bottom: 20px; }
+        .nav { margin-bottom: 20px; }
+        .nav a { margin-right: 15px; text-decoration: none; color: #007bff; }
+        .nav a:hover { text-decoration: underline; }
+        .section { margin-bottom: 30px; }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; }
+        input, select { width: 300px; padding: 8px; border: 1px solid #ddd; border-radius: 4px; }
+        button { padding: 10px 20px; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        button:hover { background: #218838; }
+        .invoice-item { background: #f8f9fa; padding: 10px; margin: 5px 0; border-radius: 3px; }
+        .success { color: green; margin-bottom: 15px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { padding: 8px; text-align: left; border-bottom: 1px solid #ddd; }
+        th { background-color: #f2f2f2; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h2>Seller Dashboard</h2>
+        <p>Welcome, {{ session.name }}! ({{ session.wallet }})</p>
+        <p><strong>Balance:</strong> {{ balance or 0 }} usd</p>
+    </div>
+    
+    {% with messages = get_flashed_messages() %}
+        {% if messages %}
+            {% for message in messages %}
+                <div class="success">{{ message }}</div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+    
+    <div class="nav">
+        <a href="/seller">Dashboard</a> |
+        <a href="/seller_invoices">My Invoices</a> |
+        <a href="/logout">Logout</a>
+    </div>
+
+    <div class="section">
+        <h3>Create New Invoice</h3>
+        <form action="/create_invoice" method="POST">
+            <div class="form-group">
+                <label>Buyer Wallet Address:</label>
+                <input type="text" name="buyer_wallet" id="buyer_wallet" required placeholder="Enter buyer wallet address" data-wallet-lookup="buyer_display">
+                <span id="buyer_display" style="margin-left: 10px; font-size: 12px;"></span>
+            </div>
+            <div class="form-group">
+                <label>Amount ($):</label>
+                <input type="number" step="0.01" name="amount" required placeholder="0.00">
+            </div>
+            <div class="form-group">
+                <label>Invoice Details:</label>
+                <input type="text" name="details" required placeholder="Description of goods/services">
+            </div>
+            <div class="form-group">
+                <label>Payment Date:</label>
+                <input type="date" name="payment_date" required>
+            </div>
+            <div class="form-group">
+                <label>Payment Period (days):</label>
+                <input type="number" name="period_days" required placeholder="30" min="1">
+            </div>
+            <button type="submit">Create Invoice</button>
+        </form>
+    </div>
+
+    <div class="section">
+        <h3>My Invoices</h3>
+        {% if invoices %}
+            <table>
+                <tr><th>Invoice ID</th><th>Buyer</th><th>Amount</th><th>Details</th><th>Status</th><th>Model</th><th>Actions</th></tr>
+                {% for inv in invoices %}
+                    {% if inv.seller_wallet == session.wallet %}
+                    <tr>
+                        <td>{{ inv.invoice_id }}</td>
+                        <td>{{ inv.buyer_wallet }}</td>
+                        <td>${{ "%.2f"|format(inv.amount) }}</td>
+                        <td>{{ inv.details }}</td>
+                        <td><strong>{{ inv.status }}</strong></td>
+                        <td>
+                            {% if inv.financing_type %}
+                                Model {{ inv.financing_type }}
+                            {% else %}
+                                Pending
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if inv.status == "Financing Available" %}
+                                <button onclick="showFinancingModal('{{ inv.invoice_id }}', '{{ inv.amount }}')" class="btn btn-success" style="width: 100%; padding: 5px;">Select Model</button>
+                            {% elif inv.status == "Awaiting Investor Funding" %}
+                                <span style="color: orange;">Awaiting Funding</span>
+                            {% elif inv.status == "Funded" %}
+                                <span style="color: blue;">Funded - Ready for Payment</span>
+                            {% elif inv.status == "Paid" %}
+                                <span style="color: green;">Paid</span>
+                            {% elif inv.status == "Completed" %}
+                                <span style="color: green;">✓ Complete</span>
+                            {% else %}
+                                {{ inv.status }}
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endif %}
+                {% endfor %}
+            </table>
+        {% else %}
+            <p>No invoices created yet.</p>
+        {% endif %}
+    </div>
+
+    <div class="section">
+        <h3>Recent Transactions (Asset Transfers)</h3>
+        {% if recent_transactions %}
+            <table>
+                <tr><th>Date</th><th>Type</th><th>Invoice</th><th>Amount</th><th>Status</th><th>TXID</th></tr>
+                {% for txn in recent_transactions %}
+                    <tr>
+                        <td>{{ txn.timestamp | timestamp }}</td>
+                        <td>{{ txn.type }}</td>
+                        <td>{{ txn.invoice_id or "-" }}</td>
+                        <td>${{ "%.2f"|format(txn.amount) }}</td>
+                        <td>{{ txn.get('status', '-') }}</td>
+                        <td>{{ txn.txid or "N/A" }}</td>
+                    </tr>
+                {% endfor %}
+            </table>
+        {% else %}
+            <p>No recent transactions.</p>
+        {% endif %}
+    </div>
+
+    <div class="section">
+        <h3>Recent Activity (All Actions)</h3>
+        {% if recent_activities %}
+            <table>
+                <tr><th>Date</th><th>Action</th><th>Role</th><th>TXID</th></tr>
+                {% for act in recent_activities %}
+                    <tr>
+                        <td>{{ act.timestamp | timestamp }}</td>
+                        <td>{{ act.action }}</td>
+                        <td>{{ act.role }}</td>
+                        <td>{{ act.txid or "N/A" }}</td>
+                    </tr>
+                {% endfor %}
+            </table>
+        {% else %}
+            <p>No recent activities.</p>
+        {% endif %}
+    </div>
+
+    <!-- Financing Model Selection Modal -->
+    <div id="financingModal" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); background:white; padding:20px; border:2px solid #333; border-radius:8px; z-index:1000; width:500px; max-height:90vh; overflow-y:auto; box-shadow:0 4px 6px rgba(0,0,0,0.3);">
+        <h3>Select Financing Model</h3>
+        <button onclick="closeFinancingModal()" style="float:right; background:#dc3545; color:white; border:none; padding:5px 10px; cursor:pointer;">✕</button>
+        <div style="clear:both;"></div>
+        <p id="invoiceInfo"></p>
+        
+        <form id="financingForm" method="POST" style="margin-top:15px;">
+            <div style="margin-bottom:20px; padding:15px; background:#f0f0f0; border-radius:5px;">
+                <h4>Model 1: Selected Investors (Fixed Amount)</h4>
+                <p style="font-size:12px;">You invite specific investors - allocate percentages totaling 100%</p>
+                <input type="radio" name="financing_type" value="1" onchange="toggleModel(1)"> Select this model
+                <div id="model1_options" style="display:none; margin-top:10px; padding:10px; background:white; border-radius:3px;">
+                    <label>Number of Investors:</label>
+                    <input type="number" id="model1_count" name="model1_count" value="1" min="1" max="10" style="width:100%; padding:5px;">
+                    <div id="model1_investors" style="margin-top:10px;"></div>
+                    <label style="margin-top:10px; display:block;">Discount Rate (%):</label>
+                    <input type="number" id="model1_rate" name="model1_rate" step="0.1" min="0" max="99.9" style="width:100%; padding:5px;" placeholder="e.g., 5.0">
+                    <p style="font-size:11px; margin-top:5px;">Each investor receives their allocated % minus this discount</p>
+                    <p style="font-size:11px; color:red; margin-top:5px;" id="model1_total">Total Allocation: 0%</p>
+                </div>
+            </div>
+
+            <div style="margin-bottom:20px; padding:15px; background:#f0f0f0; border-radius:5px;">
+                <h4>Model 2: Selected Investors (Bidding)</h4>
+                <p style="font-size:12px;">You invite specific investors to bid for discount rates</p>
+                <input type="radio" name="financing_type" value="2" onchange="toggleModel(2)"> Select this model
+                <div id="model2_options" style="display:none; margin-top:10px; padding:10px; background:white; border-radius:3px;">
+                    <label>Number of Investors:</label>
+                    <input type="number" id="model2_count" name="model2_count" value="1" min="1" max="10" style="width:100%; padding:5px;">
+                    <div id="model2_investors" style="margin-top:10px;"></div>
+                    <label style="margin-top:10px; display:block;">Bidding Period (hours):</label>
+                    <input type="number" id="model2_hours" name="model2_hours" value="24" min="1" max="168" style="width:100%; padding:5px;">
+                    <p style="font-size:11px; margin-top:5px;">Highest bidder (best rate) wins</p>
+                </div>
+            </div>
+
+            <div style="margin-bottom:20px; padding:15px; background:#f0f0f0; border-radius:5px;">
+                <h4>Model 3: Open Bidding</h4>
+                <p style="font-size:12px;">Any verified investor can bid - most competitive</p>
+                <input type="radio" name="financing_type" value="3" onchange="toggleModel(3)"> Select this model
+                <div id="model3_options" style="display:none; margin-top:10px; padding:10px; background:white; border-radius:3px;">
+                    <label>Bidding Period (hours):</label>
+                    <input type="number" id="model3_hours" name="model3_hours" value="48" min="1" max="168" style="width:100%; padding:5px;">
+                    <p style="font-size:11px; margin-top:5px;">Open to all investors - expect most competition and best rates</p>
+                </div>
+            </div>
+
+            <div style="margin-bottom:20px; padding:15px; background:#f0f0f0; border-radius:5px;">
+                <h4>Model 4: Retail Investors (Fixed Amount)</h4>
+                <p style="font-size:12px;">Divide into micro-tokens with fixed discount rate</p>
+                <input type="radio" name="financing_type" value="4" onchange="toggleModel(4)"> Select this model
+                <div id="model4_options" style="display:none; margin-top:10px; padding:10px; background:white; border-radius:3px;">
+                    <label>Discount Rate (%):</label>
+                    <input type="number" id="model4_rate" name="model4_rate" step="0.1" min="0" max="99.9" style="width:100%; padding:5px;" placeholder="e.g., 2.0">
+                    <label style="margin-top:10px; display:block;">Available Period (hours):</label>
+                    <input type="number" id="model4_hours" name="model4_hours" value="72" min="1" max="720" style="width:100%; padding:5px;" placeholder="How long invoice available">
+                    <p style="font-size:11px; margin-top:5px;">Fixed rate for all fractional investors</p>
+                </div>
+            </div>
+
+            <button type="submit" class="btn btn-success" style="width:100%; padding:10px; font-size:16px;">Confirm Selection</button>
+        </form>
+    </div>
+
+    <div id="overlay" onclick="closeFinancingModal()" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:999;"></div>
+
+    <script>
+        function showFinancingModal(invoiceId, amount) {
+            document.getElementById('financingModal').style.display = 'block';
+            document.getElementById('overlay').style.display = 'block';
+            document.getElementById('invoiceInfo').textContent = 'Invoice ' + invoiceId + ' - Amount: $' + parseFloat(amount).toFixed(2);
+            document.getElementById('financingForm').action = '/select_financing/' + invoiceId;
+        }
+        
+        function closeFinancingModal() {
+            document.getElementById('financingModal').style.display = 'none';
+            document.getElementById('overlay').style.display = 'none';
+        }
+        
+        function toggleModel(model) {
+            for (let i = 1; i <= 4; i++) {
+                document.getElementById('model' + i + '_options').style.display = 'none';
+            }
+            document.getElementById('model' + model + '_options').style.display = 'block';
+            
+            if (model === 1) {
+                updateInvestorCount('model1');
+            } else if (model === 2) {
+                updateInvestorCount('model2');
+            }
+        }
+        
+        function updateInvestorCount(model) {
+            const countInput = document.getElementById(model + '_count');
+            const investorsDiv = document.getElementById(model + '_investors');
+            const count = parseInt(countInput.value);
+            
+            investorsDiv.innerHTML = '';
+            for (let i = 1; i <= count; i++) {
+                const div = document.createElement('div');
+                div.style.marginBottom = '10px';
+                
+                if (model === 'model1') {
+                    // Model 1: Include percentage allocation
+                    div.innerHTML = '<label>Investor ' + i + ':</label>' +
+                        '<div style="display:flex; gap:5px;">' +
+                        '<input type="text" name="' + model + '_investor_' + i + '" placeholder="Wallet address" style="flex:1; padding:5px;" required>' +
+                        '<input type="number" name="' + model + '_percent_' + i + '" placeholder="%" min="0" max="100" step="0.1" style="width:60px; padding:5px;" required onchange="updateTotalAllocation(\'model1\')">' +
+                        '</div>';
+                } else {
+                    // Model 2: Just wallet address
+                    div.innerHTML = '<label>Investor ' + i + ':</label>' +
+                        '<input type="text" name="' + model + '_investor_' + i + '" placeholder="Wallet address" style="width:100%; padding:5px;" required>';
+                }
+                investorsDiv.appendChild(div);
+            }
+            
+            if (model === 'model1') {
+                updateTotalAllocation('model1');
+            }
+        }
+        
+        function updateTotalAllocation(model) {
+            const investorCount = document.getElementById(model + '_count').value;
+            let total = 0;
+            
+            for (let i = 1; i <= investorCount; i++) {
+                const percentInput = document.querySelector('input[name="' + model + '_percent_' + i + '"]');
+                if (percentInput && percentInput.value) {
+                    total += parseFloat(percentInput.value);
+                }
+            }
+            
+            const totalDiv = document.getElementById(model + '_total');
+            if (totalDiv) {
+                let color = 'red';
+                if (total === 100) {
+                    color = 'green';
+                }
+                totalDiv.style.color = color;
+                totalDiv.textContent = 'Total Allocation: ' + total.toFixed(1) + '%';
+            }
+        }
+        
+        document.addEventListener('DOMContentLoaded', function() {
+            const model1Count = document.getElementById('model1_count');
+            const model2Count = document.getElementById('model2_count');
+            
+            if (model1Count) {
+                model1Count.addEventListener('change', function() {
+                    updateInvestorCount('model1');
+                });
+            }
+            
+            if (model2Count) {
+                model2Count.addEventListener('change', function() {
+                    updateInvestorCount('model2');
+                });
+            }
+        });
+    </script>
+    <script src="/static/main.js"></script>
+</body>
+</html>

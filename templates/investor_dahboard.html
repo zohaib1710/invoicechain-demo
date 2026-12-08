@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Investor Dashboard</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .header { background: #f8f9fa; padding: 15px; border-radius: 5px; margin-bottom: 20px; }
+        .nav { margin-bottom: 20px; }
+        .nav a { margin-right: 15px; text-decoration: none; color: #007bff; }
+        .nav a:hover { text-decoration: underline; }
+        .section { margin-bottom: 30px; }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; }
+        input { width: 200px; padding: 8px; border: 1px solid #ddd; border-radius: 4px; }
+        .btn { padding: 8px 15px; border: none; border-radius: 4px; cursor: pointer; }
+        .btn-primary { background: #007bff; color: white; }
+        .btn-success { background: #28a745; color: white; }
+        .btn:hover { opacity: 0.9; }
+        .invoice-item { background: #f8f9fa; padding: 15px; margin: 10px 0; border-radius: 5px; border-left: 4px solid #28a745; }
+        .success { color: green; margin-bottom: 15px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { padding: 8px; text-align: left; border-bottom: 1px solid #ddd; }
+        th { background-color: #f2f2f2; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h2>Investor Dashboard</h2>
+        <p>Welcome, {{ session.name }}! ({{ session.wallet }})</p>
+        <p><strong>Balance:</strong> {{ balance or 0 }} usd</p>
+    </div>
+    
+    {% with messages = get_flashed_messages() %}
+        {% if messages %}
+            {% for message in messages %}
+                <div class="success">{{ message }}</div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+    
+    <div class="nav">
+        <a href="/investor">Dashboard</a> |
+        <a href="/investor_deposits">My Deposits</a> |
+        <a href="/logout">Logout</a>
+    </div>
+
+    <div class="section">
+        <h3>[BANK] Available Financing Opportunities</h3>
+        
+        <!-- Model 1: Fixed Investors -->
+        <h4>Model 1: Fixed Investor Opportunities</h4>
+        {% set m1_count = 0 %}
+        {% for inv in invoices %}
+            {% if inv.financing_type == 1 and inv.status == "Awaiting Investor Funding" %}
+                {% set m1_count = m1_count + 1 %}
+                <div class="invoice-item" style="border-left-color: #007bff;">
+                    <h5>{{ inv.invoice_id }} | Amount: ${{ "%.2f"|format(inv.amount) }}</h5>
+                    <p><strong>Discount:</strong> {{ inv.discount_rate }}% | <strong>You Receive:</strong> ${{ "%.2f"|format(inv.amount * (1 - inv.discount_rate/100)) }}</p>
+                    <p><strong>Details:</strong> {{ inv.details }} | <strong>Due:</strong> {{ inv.payment_date }}</p>
+                    <form action="/fund_invoice_fixed/{{ inv.invoice_id }}" method="POST" style="display: inline;">
+                        <button type="submit" class="btn btn-success" onclick="return confirm('Fund this invoice at {{ inv.discount_rate }}% discount?')">Fund Invoice</button>
+                    </form>
+                </div>
+            {% endif %}
+        {% endfor %}
+        {% if m1_count == 0 %}
+            <p style="color: #999;">No Model 1 opportunities available</p>
+        {% endif %}
+        
+        <!-- Model 2 & 3: Bidding Opportunities -->
+        <h4>Model 2 & 3: Bidding Opportunities</h4>
+        {% set bidding_count = 0 %}
+        {% for inv in invoices %}
+            {% if inv.financing_type in [2, 3] and inv.status == "Open for Bidding" %}
+                {% set bidding_count = bidding_count + 1 %}
+                <div class="invoice-item" style="border-left-color: #ffc107;">
+                    <h5>{{ inv.invoice_id }} | Amount: ${{ "%.2f"|format(inv.amount) }} 
+                        <span style="color: #ffc107; font-weight: bold;">🔔 AUCTION OPEN</span>
+                    </h5>
+                    <p><strong>Model:</strong> {% if inv.financing_type == 2 %}Selected Investors{% else %}Open Bidding{% endif %} | 
+                       <strong>Invoice Amount:</strong> ${{ "%.2f"|format(inv.amount) }}</p>
+                    <p><strong>Details:</strong> {{ inv.details }} | <strong>Due:</strong> {{ inv.payment_date }}</p>
+                    <form action="/submit_bid/{{ inv.invoice_id }}" method="POST" style="display: inline;">
+                        <label>Your Bid (discount %):</label>
+                        <input type="number" name="discount_rate" step="0.1" min="0.1" max="99.9" required style="width: 100px; padding: 5px;" placeholder="e.g., 4.5">
+                        <button type="submit" class="btn btn-success">Place Bid</button>
+                    </form>
+                </div>
+            {% endif %}
+        {% endfor %}
+        {% if bidding_count == 0 %}
+            <p style="color: #999;">No bidding opportunities available</p>
+        {% endif %}
+        
+        <!-- Model 4: Fractional Investments -->
+        <h4>Model 4: Fractional Investment Opportunities</h4>
+        {% set m4_count = 0 %}
+        {% for inv in invoices %}
+            {% if inv.financing_type == 4 and inv.status in ["Open for Fractional Investment", "Funded"] %}
+                {% set m4_count = m4_count + 1 %}
+                {% set remaining = inv.amount - inv.funded_amount %}
+                {% set funded_pct = (inv.funded_amount / inv.amount * 100)|int %}
+                <div class="invoice-item" style="border-left-color: #28a745;">
+                    <h5>{{ inv.invoice_id }} | Amount: ${{ "%.2f"|format(inv.amount) }}
+                        <span style="color: #28a745; font-weight: bold;">{{ funded_pct }}% Funded</span>
+                    </h5>
+                    <p><strong>Discount:</strong> {{ inv.discount_rate }}% | <strong>Remaining:</strong> ${{ "%.2f"|format(remaining) }} | <strong>Details:</strong> {{ inv.details }}</p>
+                    <div style="background: #e8f5e9; padding: 8px; margin: 8px 0; border-radius: 3px;">
+                        <div style="background: #4caf50; height: 20px; width: {{ funded_pct }}%; border-radius: 3px; display: flex; align-items: center; justify-content: center; color: white; font-size: 12px;">
+                            {% if funded_pct > 10 %}{{ funded_pct }}%{% endif %}
+                        </div>
+                    </div>
+                    <form action="/fund_fraction/{{ inv.invoice_id }}" method="POST" style="display: inline;">
+                        <label>Invest Amount ($):</label>
+                        <input type="number" name="fractional_amount" step="0.01" min="0.01" max="{{ remaining }}" required style="width: 120px; padding: 5px;" placeholder="0.00">
+                        <button type="submit" class="btn btn-success">Invest Fraction</button>
+                    </form>
+                </div>
+            {% endif %}
+        {% endfor %}
+        {% if m4_count == 0 %}
+            <p style="color: #999;">No fractional investment opportunities available</p>
+        {% endif %}
+    </div>
+
+    <div class="section">
+        <h3>Request Deposit Return</h3>
+        <form action="/request_deposit" method="POST">
+            <div class="form-group">
+                <label>Amount ($):</label>
+                <input type="number" step="0.01" name="amount" required placeholder="0.00">
+            </div>
+            <div class="form-group">
+                <label>Purpose:</label>
+                <input type="text" name="purpose" required placeholder="Reason for deposit request">
+            </div>
+            <button type="submit" class="btn btn-primary">Request Deposit</button>
+        </form>
+    </div>
+
+    <div class="section">
+        <h3>My Investments</h3>
+        {% if investments %}
+            <table>
+                <tr><th>Invoice ID</th><th>Amount</th><th>Status</th><th>Date</th><th>TXID</th></tr>
+                {% for inv in investments %}
+                    <tr>
+                        <td>{{ inv.invoice_id }}</td>
+                        <td>${{ "%.2f"|format(inv.amount) }}</td>
+                        <td><strong>{{ inv.status }}</strong></td>
+                        <td>{{ inv.timestamp | timestamp }}</td>
+                        <td>{{ inv.txid or "N/A" }}</td>
+                    </tr>
+                {% endfor %}
+            </table>
+        {% else %}
+            <p>No investments yet.</p>
+        {% endif %}
+    </div>
+
+    <div class="section">
+        <h3>My Deposit Requests</h3>
+        {% if deposits %}
+            <table>
+                <tr><th>Amount</th><th>Purpose</th><th>Status</th><th>Date</th><th>TXID</th></tr>
+                {% for dep in deposits %}
+                    <tr>
+                        <td>${{ "%.2f"|format(dep.amount) }}</td>
+                        <td>{{ dep.purpose }}</td>
+                        <td><strong>{{ dep.status }}</strong></td>
+                        <td>{{ dep.ts | timestamp }}</td>
+                        <td>{{ dep.txid or "N/A" }}</td>
+                    </tr>
+                {% endfor %}
+            </table>
+        {% else %}
+            <p>No deposit requests yet.</p>
+        {% endif %}
+    </div>
+
+    <div class="section">
+        <h3>Recent Transactions (Asset Transfers)</h3>
+        {% if recent_transactions %}
+            <table>
+                <tr><th>Date</th><th>Type</th><th>Invoice</th><th>Amount</th><th>Status</th><th>TXID</th></tr>
+                {% for txn in recent_transactions %}
+                    <tr>
+                        <td>{{ txn.timestamp | timestamp }}</td>
+                        <td>{{ txn.type }}</td>
+                        <td>{{ txn.invoice_id or "-" }}</td>
+                        <td>${{ "%.2f"|format(txn.amount) }}</td>
+                        <td>{{ txn.get('status', '-') }}</td>
+                        <td>{{ txn.txid or "N/A" }}</td>
+                    </tr>
+                {% endfor %}
+            </table>
+        {% else %}
+            <p>No recent transactions.</p>
+        {% endif %}
+    </div>
+
+    <div class="section">
+        <h3>Recent Activity (All Actions)</h3>
+        {% if recent_activities %}
+            <table>
+                <tr><th>Date</th><th>Action</th><th>Role</th><th>TXID</th></tr>
+                {% for act in recent_activities %}
+                    <tr>
+                        <td>{{ act.timestamp | timestamp }}</td>
+                        <td>{{ act.action }}</td>
+                        <td>{{ act.role }}</td>
+                        <td>{{ act.txid or "N/A" }}</td>
+                    </tr>
+                {% endfor %}
+            </table>
+        {% else %}
+            <p>No recent activities.</p>
+        {% endif %}
+    </div>
+
+    <script src="/static/main.js"></script>
+</body>
+</html>

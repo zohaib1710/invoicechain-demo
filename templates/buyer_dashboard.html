@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Buyer Dashboard</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .header { background: #f8f9fa; padding: 15px; border-radius: 5px; margin-bottom: 20px; }
+        .nav { margin-bottom: 20px; }
+        .nav a { margin-right: 15px; text-decoration: none; color: #007bff; }
+        .nav a:hover { text-decoration: underline; }
+        .section { margin-bottom: 30px; }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; }
+        input { width: 200px; padding: 8px; border: 1px solid #ddd; border-radius: 4px; }
+        .btn { padding: 8px 15px; border: none; border-radius: 4px; cursor: pointer; margin-right: 5px; }
+        .btn-success { background: #28a745; color: white; }
+        .btn-danger { background: #dc3545; color: white; }
+        .btn-primary { background: #007bff; color: white; }
+        .btn:hover { opacity: 0.9; }
+        .invoice-item { background: #f8f9fa; padding: 15px; margin: 10px 0; border-radius: 5px; border-left: 4px solid #007bff; }
+        .success { color: green; margin-bottom: 15px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { padding: 8px; text-align: left; border-bottom: 1px solid #ddd; }
+        th { background-color: #f2f2f2; }
+        .inline-form { display: inline-block; margin-right: 10px; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h2>Buyer Dashboard</h2>
+        <p>Welcome, {{ session.name }}! ({{ session.wallet }})</p>
+        <p><strong>Balance:</strong> {{ balance or 0 }} usd</p>
+    </div>
+    
+    {% with messages = get_flashed_messages() %}
+        {% if messages %}
+            {% for message in messages %}
+                <div class="success">{{ message }}</div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+    
+    <div class="nav">
+        <a href="/buyer">Dashboard</a> |
+        <a href="/buyer_pending">Pending Invoices</a> |
+        <a href="/logout">Logout</a>
+    </div>
+
+    <div class="section">
+        <h3>Pending Invoices (Require Action)</h3>
+        {% set pending_count = 0 %}
+        {% for inv in invoices %}
+            {% if inv.buyer_wallet == session.wallet and inv.status == "created" %}
+                {% set pending_count = pending_count + 1 %}
+                <div class="invoice-item">
+                    <h4>{{ inv.invoice_id }}</h4>
+                    <p><strong>Seller:</strong> {{ inv.seller_wallet }}</p>
+                    <p><strong>Amount:</strong> ${{ "%.2f"|format(inv.amount) }}</p>
+                    <p><strong>Details:</strong> {{ inv.details }}</p>
+                    <p><strong>Payment Date:</strong> {{ inv.payment_date }}</p>
+                    <p><strong>Period:</strong> {{ inv.period }} days</p>
+                    <p><strong>TXID:</strong> {{ inv.txid or "N/A" }}</p>
+                    
+                    <form action="/approve_invoice/{{ inv.invoice_id }}" method="POST" class="inline-form">
+                        <label>Security Deposit (1% recommended):</label>
+                        <input type="number" step="0.01" name="security_deposit" value="{{ "%.2f"|format(inv.amount * 0.01) }}" required>
+                        <button type="submit" class="btn btn-success">Approve & Pay Deposit</button>
+                    </form>
+                    
+                    <form action="/reject_invoice/{{ inv.invoice_id }}" method="POST" class="inline-form">
+                        <button type="submit" class="btn btn-danger" onclick="return confirm('Are you sure you want to reject this invoice?')">Reject</button>
+                    </form>
+                </div>
+            {% endif %}
+        {% endfor %}
+        {% if pending_count == 0 %}
+            <p>No pending invoices.</p>
+        {% endif %}
+    </div>
+
+    <div class="section">
+        <h3>Request Deposit Return</h3>
+        <form action="/request_deposit" method="POST">
+            <div class="form-group">
+                <label>Amount ($):</label>
+                <input type="number" step="0.01" name="amount" required placeholder="0.00">
+            </div>
+            <div class="form-group">
+                <label>Purpose:</label>
+                <input type="text" name="purpose" required placeholder="Reason for deposit request">
+            </div>
+            <button type="submit" class="btn btn-primary">Request Deposit</button>
+        </form>
+    </div>
+
+    <div class="section">
+        <h3>All My Invoices</h3>
+        {% if invoices %}
+            <table>
+                <tr><th>Invoice ID</th><th>Seller</th><th>Amount</th><th>Status</th><th>Model</th><th>Funded</th><th>Actions</th></tr>
+                {% for inv in invoices %}
+                    {% if inv.buyer_wallet == session.wallet %}
+                    <tr>
+                        <td>{{ inv.invoice_id }}</td>
+                        <td>{{ inv.seller_wallet[-8:] }}</td>
+                        <td>${{ "%.2f"|format(inv.amount) }}</td>
+                        <td><strong>{{ inv.status }}</strong></td>
+                        <td>
+                            {% if inv.financing_type %}
+                                Model {{ inv.financing_type }}
+                            {% else %}
+                                -
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if inv.financing_type == 4 %}
+                                {% set funded_pct = (inv.funded_amount / inv.amount * 100)|int %}
+                                {{ funded_pct }}%
+                            {% else %}
+                                {% if inv.status == "Funded" %}
+                                    100%
+                                {% elif inv.status == "Awaiting Investor Funding" %}
+                                    0%
+                                {% else %}
+                                    -
+                                {% endif %}
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if inv.status == "Funded" %}
+                                <form action="/clear_invoice_payment/{{ inv.invoice_id }}" method="POST" style="display:inline;">
+                                    <button type="submit" class="btn btn-success" onclick="return confirm('Pay ${{ '%.2f'|format(inv.amount) }}?')">Pay Now</button>
+                                </form>
+                            {% elif inv.status == "Paid" %}
+                                <span style="color: blue;">Awaiting Settlement</span>
+                            {% elif inv.status == "Completed" %}
+                                <span style="color: green;">✓ Complete</span>
+                            {% else %}
+                                -
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endif %}
+                {% endfor %}
+            </table>
+        {% else %}
+            <p>No invoices yet.</p>
+        {% endif %}
+    </div>
+
+    <div class="section">
+        <h3>My Deposit Requests</h3>
+        {% if deposits %}
+            <table>
+                <tr><th>Amount</th><th>Purpose</th><th>Status</th><th>Date</th><th>TXID</th></tr>
+                {% for dep in deposits %}
+                    <tr>
+                        <td>${{ "%.2f"|format(dep.amount) }}</td>
+                        <td>{{ dep.purpose }}</td>
+                        <td><strong>{{ dep.status }}</strong></td>
+                        <td>{{ dep.ts | timestamp }}</td>
+                        <td>{{ dep.txid or "N/A" }}</td>
+                    </tr>
+                {% endfor %}
+            </table>
+        {% else %}
+            <p>No deposit requests yet.</p>
+        {% endif %}
+    </div>
+
+    <div class="section">
+        <h3>Recent Transactions (Asset Transfers)</h3>
+        {% if recent_transactions %}
+            <table>
+                <tr><th>Date</th><th>Type</th><th>Invoice</th><th>Amount</th><th>Status</th><th>TXID</th></tr>
+                {% for txn in recent_transactions %}
+                    <tr>
+                        <td>{{ txn.timestamp | timestamp }}</td>
+                        <td>{{ txn.type }}</td>
+                        <td>{{ txn.invoice_id or "-" }}</td>
+                        <td>${{ "%.2f"|format(txn.amount) }}</td>
+                        <td>{{ txn.get('status', '-') }}</td>
+                        <td>{{ txn.txid or "N/A" }}</td>
+                    </tr>
+                {% endfor %}
+            </table>
+        {% else %}
+            <p>No recent transactions.</p>
+        {% endif %}
+    </div>
+
+    <div class="section">
+        <h3>Recent Activity (All Actions)</h3>
+        {% if recent_activities %}
+            <table>
+                <tr><th>Date</th><th>Action</th><th>Role</th><th>TXID</th></tr>
+                {% for act in recent_activities %}
+                    <tr>
+                        <td>{{ act.timestamp | timestamp }}</td>
+                        <td>{{ act.action }}</td>
+                        <td>{{ act.role }}</td>
+                        <td>{{ act.txid or "N/A" }}</td>
+                    </tr>
+                {% endfor %}
+            </table>
+        {% else %}
+            <p>No recent activities.</p>
+        {% endif %}
+    </div>
+
+    <script src="/static/main.js"></script>
+</body>
+</html>
